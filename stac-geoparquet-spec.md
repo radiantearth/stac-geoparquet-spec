@@ -2,15 +2,15 @@
 
 ## Overview
 
-This document specifies how to map a set of [STAC
-Items](https://github.com/radiantearth/stac-spec/tree/v1.1.0/item-spec), [STAC
-Collections](https://github.com/radiantearth/stac-spec/blob/v1.1.0/collection-spec/collection-spec.md),
-and [STAC
-Catalogs](https://github.com/radiantearth/stac-spec/blob/v1.1.0/catalog-spec/catalog-spec.md)
+This document specifies how to map a set of
+[STAC Items](https://github.com/radiantearth/stac-spec/tree/v1.1.0/item-spec),
+[STAC Collections](https://github.com/radiantearth/stac-spec/blob/v1.1.0/collection-spec/collection-spec.md),
+and
+[STAC Catalogs](https://github.com/radiantearth/stac-spec/blob/v1.1.0/catalog-spec/catalog-spec.md)
 into [GeoParquet](https://geoparquet.org). It was developed as part of the
-[stac-geoparquet](https://github.com/stac-utils/stac-geoparquet) Python library, but
-now is a general-purpose document provide guidance for anyone putting STAC data
-into GeoParquet.
+[stac-geoparquet](https://github.com/stac-utils/stac-geoparquet) Python library,
+but now is a general-purpose document provide guidance for anyone putting STAC
+data into GeoParquet.
 
 ### Use cases
 
@@ -80,14 +80,31 @@ Because Collections and Catalogs are often very heterogeneous, only a subset of
 fields are promoted to top-level columns in the GeoParquet; the remaining
 information is stored in a catchall `content` column.
 
-| Field              | GeoParquet Type                   | Catalog | Collection                                                                                                                                                                                                                                 |
-| -- | -- | -- | -- |
-| `type` | string | "Catalog" | "Collection" |
-| `stac_version` | string | required | required |
+| Field             | GeoParquet Type                   | Catalog   | Collection   | Description                                                                                                                                                                                                           |
+| ----------------- | --------------------------------- | --------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`            | string                            | "Catalog" | "Collection" | Type of the object                                                                                                                                                                                                    |
+| `stac_version`    | string                            | required  | required     | The STAC Version that the object implements                                                                                                                                                                           |
+| `stac_extensions` | [string]                          | optional  | optional     | A list of extensions that the object implements                                                                                                                                                                       |
+| `id`              | string                            | required  | required     | Provider identifier. The ID should be unique within the file (see below for more).                                                                                                                                    |
+| `title`           | string                            | optional  | optional     | A short descriptive one-line title for the value.                                                                                                                                                                     |
+| `description`     | string                            | required  | required     | Detailed multi-line description to fully explain the object. [CommonMark 0.29](https://commonmark.org/) syntax MAY be used for rich text representation.                                                              |
+| `links`           | [[Link](#link-struct)]            | required  | required     | A list of references to other documents.                                                                                                                                                                              |
+| `keywords`        | [string]                          | optional  | optional     | List of keywords describing the object.                                                                                                                                                                               |
+| `license`         | string                            | optional  | required     | License(s) of the data collection as SPDX License identifier, SPDX License expression, or `other` (see [the spec](https://github.com/radiantearth/stac-spec/blob/master/collection-spec/collection-spec.md#license)). |
+| `providers`       | [[Provider](#provider-struct)]    | optional  | optional     | A list of providers, which may include all organizations capturing or processing the data or the hosting provider.                                                                                                    |
+| `geometry`        | Binary (WKB or GeoArrow geometry) | null      | required     | The spatial extent covered by the Collection; should be a Polygon version the first bounding box in the Collection's spatial extents.                                                                                 |
+| `bbox`            | [number]                          | null      | required     | The spatial extent covered by the Collection; should be the first bounding box from the Collection's spatial extents.                                                                                                 |
+| `start_datetime`  | timestamp                         | null      | optional     | The start datetime of the Collection; should be the start of the first entry in the Collection's temporal extents.                                                                                                    |
+| `end_datetime`    | timestamp                         | null      | optional     | The end datetime of the Collection; should be the end of the first entry in the Collection's temporal extents.                                                                                                        |
+| `summaries` | Map<string, object> | null | strongly recommended | A map of property summaries, either a set of values, a range of values or a [JSON Schema](https://json-schema.org/). |
+| `assets` | Map<string, [Asset](#asset-struct)> | optional | optional | Dictionary of asset objects that can be downloaded, each with a unique key. |
+| `item_assets` | Map<string, [Item asset](#item-asset-struct)> | null | optional | A dictionary of assets that can be found in member Items. |
+| `content` | object | required | required | All other fields in the object. This should include the original spatial and temporal extents (in an `extents` object) from Collections; the first entries in these extents are duplicated into `geometry`, `bbox`, `start_datetime`, and `end_datetime` |
 
 ## Common structures
 
-These structures are used in item, collection, and catalog STAC GeoParquet files.
+These structures are used in item, collection, and catalog STAC GeoParquet
+files.
 
 ### Link Struct
 
