@@ -1,12 +1,36 @@
 # STAC GeoParquet Specification
 
-## Overview
+This document specifies how to map STAC
+[Items](https://github.com/radiantearth/stac-spec/tree/v1.1.0/item-spec),
+[Collections](https://github.com/radiantearth/stac-spec/blob/v1.1.0/collection-spec/collection-spec.md),
+and
+[Catalogs](https://github.com/radiantearth/stac-spec/blob/v1.1.0/catalog-spec/catalog-spec.md)
+into [GeoParquet](https://geoparquet.org).
 
-This document specifies how to map a set of
-[STAC Items](https://github.com/radiantearth/stac-spec/tree/v1.1.0/item-spec)
-into [GeoParquet](https://geoparquet.org). It is directly inspired by the
-[STAC GeoParquet](https://github.com/stac-utils/stac-geoparquet) library, but
-aims to provide guidance for anyone putting STAC data into GeoParquet.
+> [!NOTE]
+>
+> This specification was developed as part of the
+> [stac-geoparquet](https://github.com/stac-utils/stac-geoparquet) Python
+> library, but now is a general-purpose document provide guidance for anyone
+> putting STAC data into GeoParquet.
+
+### Use cases
+
+- Provide a STAC GeoParquet of items to query the whole dataset instead of
+  reading many GeoJSON files.
+- Provide a STAC GeoParquet of collections and catalogs as a way to discover
+  datasets without searching a STAC API or crawling a linked hierarchy of JSON
+  files.
+- Provide efficient access to specific fields of a STAC item, catalog, or
+  collection, thanks to Parquet's columnar format.
+
+> [!IMPORTANT]
+>
+> Items can only exist in a **stac-geoparquet** file with other Items, not
+> Catalogs or Collections. Catalogs and Collections can co-exist in a single
+> **stac-geoparquet** file.
+
+### Types
 
 We use [Arrow](https://arrow.apache.org/docs/format/index.html) types to define
 STAC GeoParquet. While Arrow types are not the same as Parquet types, most
@@ -16,35 +40,50 @@ called out in this document; if they are not, please open a
 [Github issue](https://github.com/radiantearth/stac-geoparquet-spec/issues)
 describing the problem.
 
-## Use cases
+Types are written using the following notation:
 
-- Provide a STAC GeoParquet that mirrors a static Collection as a way to query
-  the whole dataset instead of reading every specific GeoJSON file.
-- As an output format for STAC API responses that is more efficient than paging
-  through thousands of pages of GeoJSON.
-- Provide efficient access to specific fields of a STAC item, thanks to
-  Parquet's columnar format.
+| Notation    | Arrow type                        | Parquet type                                |
+| ----------- | --------------------------------- | ------------------------------------------- |
+| `string`    | `Utf8`                            | `BYTE_ARRAY` with the `STRING` logical type |
+| `binary`    | `Binary`                          | `BYTE_ARRAY`                                |
+| `timestamp` | `Timestamp`                       | `INT64` with the `TIMESTAMP` logical type   |
+| `list<T>`   | `List` of `T`                     | `LIST` logical type of `T`                  |
+| `map<K, V>` | `Map` from `K` to `V`             | `MAP` logical type from `K` to `V`          |
+| `struct`    | `Struct`                          | group                                       |
+| `struct<T>` | `Struct` whose fields are all `T` | group whose fields are all `T`              |
+| `JSON`      | [`arrow.json`][arrow-json]        | `BYTE_ARRAY` with the `JSON` logical type   |
 
-## Guidelines
+Capitalized names (e.g. `Link`) refer to the structs defined in
+[Common structures](#common-structures).
 
-Each row in the Parquet Dataset represents a single STAC item. Most all the
-fields in a STAC Item should be mapped to a column in GeoParquet. We embrace
-Parquet structures where possible, mapping from JSON into nested structures. We
-do pull the properties to the top level, so that it is easier to query and use
-them. The names of most of the fields should be the same in STAC and in
-GeoParquet.
+#### JSON
 
-| Field              | GeoParquet Type                   | Required | Details                                                                                                                                                                                                                                 |
-| ------------------ | --------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| type               | String                            | Optional | This is just needed for GeoJSON, so it is optional and not recommended to include in GeoParquet                                                                                                                                         |
-| stac_extensions    | List of Strings                   | Required | This column is required, but can be empty if no STAC extensions were used                                                                                                                                                               |
-| id                 | String                            | Required | Required, should be unique within each collection                                                                                                                                                                                       |
-| geometry           | Binary (WKB or GeoArrow geometry) | Required | For GeoParquet 1.1 it can be WKB or single-geometry type encodings based on the GeoArrow specification, in [OGC:CRS84](https://github.com/opengeospatial/geoparquet/blob/main/format-specs/geoparquet.md#ogccrs84-details)              |
-| bbox               | Struct of Floats                  | Required | Can be a 4 or 6 value struct, depending on dimension of the data. It must conform to the ["Bounding Box Columns"](https://github.com/opengeospatial/geoparquet/blob/main/format-specs/geoparquet.md#bbox) definition of GeoParquet 1.1. |
-| links              | List of Link structs              | Required | See [Link Struct](#link-struct) for more info                                                                                                                                                                                           |
-| assets             | An Assets struct                  | Required | See [Asset Struct](#asset-struct) for more info                                                                                                                                                                                         |
-| collection         | String                            | Optional | The ID of the collection this Item is a part of. See notes below on 'Collection' and 'Collection JSON' in the Parquet metadata                                                                                                          |
-| _property columns_ | _varies_                          | -        | Each property should use the relevant Parquet type, and be pulled out of the properties object to be a top-level Parquet field                                                                                                          |
+Some fields are too heterogeneous to map onto a fixed Parquet schema. These
+fields are typed as `JSON` and must be stored as a UTF-8 string column
+containing a serialized JSON value, annotated with the Parquet [`JSON` logical
+type][parquet-json]. In Arrow, this is the canonical [`arrow.json` extension
+type][arrow-json].
+
+## Items
+
+Each row in a Item Parquet dataset represents a single STAC Item. All the fields
+in a STAC Item should be mapped to a column in GeoParquet, as long as they do
+not conflict with top-level item fields. We embrace Parquet structures where
+possible, mapping from JSON into nested structures. We do pull the properties to
+the top level, so that it is easier to query and use them. The names of most of
+the fields should be the same in STAC and in GeoParquet.
+
+| Field              | GeoParquet Type            | Required | Details                                                                                                                                                                                                                                 |
+| ------------------ | -------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| type               | `string`                   | Optional | This is just needed for GeoJSON, so it is optional and not recommended to include in GeoParquet                                                                                                                                         |
+| stac_extensions    | `list<string>`             | Required | This column is required, but can be empty if no STAC extensions were used                                                                                                                                                               |
+| id                 | `string`                   | Required | Required, should be unique within each collection                                                                                                                                                                                       |
+| geometry           | `binary` (WKB) or GeoArrow | Required | For GeoParquet 1.1 it can be WKB or single-geometry type encodings based on the GeoArrow specification, in [OGC:CRS84](https://github.com/opengeospatial/geoparquet/blob/main/format-specs/geoparquet.md#ogccrs84-details)              |
+| bbox               | `struct`                   | Required | Can be a 4 or 6 value struct, depending on dimension of the data. It must conform to the ["Bounding Box Columns"](https://github.com/opengeospatial/geoparquet/blob/main/format-specs/geoparquet.md#bbox) definition of GeoParquet 1.1. |
+| links              | `list<Link>`               | Required | See [Link Struct](#link-struct) for more info                                                                                                                                                                                           |
+| assets             | `struct<Asset>`            | Required | See [Asset Struct](#asset-struct) for more info                                                                                                                                                                                         |
+| collection         | `string`                   | Optional | The ID of the collection this Item is a part of. See notes below on 'Collection' and 'Collection JSON' in the Parquet metadata                                                                                                          |
+| _property columns_ | _varies_                   | -        | Each property should use the relevant Parquet type, and be pulled out of the properties object to be a top-level Parquet field                                                                                                          |
 
 - Must be valid GeoParquet, with proper metadata. Ideally the geometry types are
   defined and as narrow as possible.
@@ -57,26 +96,61 @@ GeoParquet.
   top-level field in the GeoParquet.
 - STAC GeoParquet does not support properties that are named such that they
   collide with a top-level key.
-- datetime columns should be stored as a [native timestamp][timestamp], not as a
-  string
-- The Collection JSON objects should be included in the Parquet metadata. See
-  [Collection JSON](#stac-collection-objects) below.
+- Datetime columns should be stored as a [native timestamp][timestamp], not as a
+  string.
+- The Collection JSON objects should be provided as
+  [STAC GeoParquet](#collections-and-catalogs) or, for a small number of
+  collections, included in the Parquet metadata
+  [directly](#stac-collection-objects).
 - Any other properties that would be stored as GeoJSON in a STAC JSON Item (e.g.
   `proj:geometry`) should be stored as a binary column with WKB or GeoArrow
   geometry encoding. This simplifies the handling of collections with multiple
   geometry types.
+
+## Collections and Catalogs
+
+Each row in a catalog and collection Parquet dataset represents a single STAC
+Collection or Catalog. Because Collections and Catalogs are often very
+heterogeneous, only a subset of fields are promoted to top-level columns in the
+GeoParquet; the remaining information is stored in a catchall `content` column.
+
+| Field           | GeoParquet Type            | Catalog   | Collection                                                                                                                                                                                                                              | Description                                                                                                                                                                                                                                             |
+| --------------- | -------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| type            | `string`                   | "Catalog" | "Collection"                                                                                                                                                                                                                            | Type of the object                                                                                                                                                                                                                                      |
+| stac_version    | `string`                   | required  | required                                                                                                                                                                                                                                | The STAC Version that the object implements                                                                                                                                                                                                             |
+| stac_extensions | `list<string>`             | optional  | optional                                                                                                                                                                                                                                | A list of extensions that the object implements                                                                                                                                                                                                         |
+| id              | `string`                   | required  | required                                                                                                                                                                                                                                | Provider identifier. The ID should be unique within the file (see below for more).                                                                                                                                                                      |
+| title           | `string`                   | optional  | optional                                                                                                                                                                                                                                | A short descriptive one-line title for the value.                                                                                                                                                                                                       |
+| description     | `string`                   | required  | required                                                                                                                                                                                                                                | Detailed multi-line description to fully explain the object. [CommonMark 0.29](https://commonmark.org/) syntax MAY be used for rich text representation.                                                                                                |
+| links           | `list<Link>`               | required  | required                                                                                                                                                                                                                                | A list of references to other documents.                                                                                                                                                                                                                |
+| keywords        | `list<string>`             | optional  | optional                                                                                                                                                                                                                                | List of keywords describing the object.                                                                                                                                                                                                                 |
+| license         | `string`                   | optional  | required                                                                                                                                                                                                                                | License(s) of the data collection as SPDX License identifier, SPDX License expression, or `other` (see [the spec](https://github.com/radiantearth/stac-spec/blob/master/collection-spec/collection-spec.md#license)).                                   |
+| providers       | `list<Provider>`           | optional  | optional                                                                                                                                                                                                                                | A list of providers, which may include all organizations capturing or processing the data or the hosting provider.                                                                                                                                      |
+| geometry        | `binary` (WKB) or GeoArrow | null      | required                                                                                                                                                                                                                                | The spatial extent covered by the Collection; should either be (a) the first (0th) entry of `extent.spatial` as a Polygon, or (b) the remaining (1-nth) entries of `extent.spatial` as a MultiPolygon.                                                  |
+| bbox            | `struct`                   | Required  | Can be a 4 or 6 value struct, depending on dimension of the data. It must conform to the ["Bounding Box Columns"](https://github.com/opengeospatial/geoparquet/blob/main/format-specs/geoparquet.md#bbox) definition of GeoParquet 1.1. |
+| start_datetime  | `timestamp`                | null      | optional                                                                                                                                                                                                                                | The start datetime of the Collection; should be the start of the first entry in the Collection's temporal extents.                                                                                                                                      |
+| end_datetime    | `timestamp`                | null      | optional                                                                                                                                                                                                                                | The end datetime of the Collection; should be the end of the first entry in the Collection's temporal extents.                                                                                                                                          |
+| summaries       | `map<string, JSON>`        | null      | strongly recommended                                                                                                                                                                                                                    | A map of property summaries, either a set of values, a range of values or a [JSON Schema](https://json-schema.org/).                                                                                                                                    |
+| assets          | `struct<Asset>`            | optional  | optional                                                                                                                                                                                                                                | See [Asset Struct](#asset-struct) for more info                                                                                                                                                                                                         |
+| item_assets     | `map<string, ItemAsset>`   | null      | optional                                                                                                                                                                                                                                | A dictionary of assets that can be found in member Items.                                                                                                                                                                                               |
+| content         | `JSON`                     | required  | required                                                                                                                                                                                                                                | All other fields in the object. This should include the original spatial and temporal extents (in an `extent` object) from Collections; the first entries in these extents are duplicated into `geometry`, `bbox`, `start_datetime`, and `end_datetime` |
+
+## Common structures
+
+These structures are used in item, collection, and catalog STAC GeoParquet
+files.
 
 ### Link Struct
 
 The GeoParquet dataset can contain zero or more Link Structs. Each Link Struct
 has 2 required fields and 2 optional ones:
 
-| Field Name | Type   | Description                                                                                                                         |
-| ---------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| href       | string | **REQUIRED.** The actual link in the format of an URL. Relative and absolute links are both allowed.                                |
-| rel        | string | **REQUIRED.** Relationship between the current document and the linked document. See chapter "Relation types" for more information. |
-| type       | string | [Media type][media-type] of the referenced entity.                                                                                  |
-| title      | string | A human readable title to be used in rendered displays of the link.                                                                 |
+| Field Name | Type     | Description                                                                                                                         |
+| ---------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| href       | `string` | **REQUIRED.** The actual link in the format of an URL. Relative and absolute links are both allowed.                                |
+| rel        | `string` | **REQUIRED.** Relationship between the current document and the linked document. See chapter "Relation types" for more information. |
+| type       | `string` | [Media type][media-type] of the referenced entity.                                                                                  |
+| title      | `string` | A human readable title to be used in rendered displays of the link.                                                                 |
 
 See [Link Object][link] for more.
 
@@ -86,13 +160,13 @@ The `assets` attribute of a **stac-geoparquet** dataset is a
 [struct](https://arrow.apache.org/blog/2022/10/08/arrow-parquet-encoding-part-2/)
 of zero or more Asset Structs. Each Asset Struct can have the following fields:
 
-| Field Name  | Type      | Description                                                                                                                                                                                  |
-| ----------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| href        | string    | **REQUIRED.** URI to the asset object. Relative and absolute URI are both allowed.                                                                                                           |
-| title       | string    | The displayed title for clients and users.                                                                                                                                                   |
-| description | string    | A description of the Asset providing additional details, such as how it was processed or created. [CommonMark 0.29](http://commonmark.org/) syntax MAY be used for rich text representation. |
-| type        | string    | [Media type][media-type] of the asset. See the [common media types][common-media-types] in the best practice doc for commonly used asset types.                                              |
-| roles       | \[string] | The [semantic roles][asset-roles] of the asset, similar to the use of `rel` in links.                                                                                                        |
+| Field Name  | Type           | Description                                                                                                                                                                                  |
+| ----------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| href        | `string`       | **REQUIRED.** URI to the asset object. Relative and absolute URI are both allowed.                                                                                                           |
+| title       | `string`       | The displayed title for clients and users.                                                                                                                                                   |
+| description | `string`       | A description of the Asset providing additional details, such as how it was processed or created. [CommonMark 0.29](http://commonmark.org/) syntax MAY be used for rich text representation. |
+| type        | `string`       | [Media type][media-type] of the asset. See the [common media types][common-media-types] in the best practice doc for commonly used asset types.                                              |
+| roles       | `list<string>` | The [semantic roles][asset-roles] of the asset, similar to the use of `rel` in links.                                                                                                        |
 
 Each struct has each full asset key and object as a sub-struct, it's a direct
 mapping from the JSON to Parquet
@@ -104,6 +178,37 @@ means every item should probably come from the same STAC collection.
 [Additional fields](https://github.com/radiantearth/stac-spec/blob/master/commons/assets.md#additional-fields)
 _may_ be added to the assets, though this is recommended only in special cases.
 See [Asset Object][asset] for more.
+
+### Provider Struct
+
+The `providers` column of a collection and catalog **stac-geoparquet** dataset
+is a list of zero or more Provider Structs. Each Provider Struct can have the
+following fields:
+
+| Field Name  | Type           | Description                                                                                                                                                                 |
+| ----------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| name        | `string`       | **REQUIRED.** The name of the organization or the individual.                                                                                                               |
+| description | `string`       | Multi-line description to add further provider information such as processing details for processors and producers, hosting details for hosts or basic contact information. |
+| roles       | `list<string>` | Roles of the provider. Any of `licensor`, `producer`, `processor` or `host`.                                                                                                |
+| url         | `string`       | Homepage on which the provider describes the dataset and publishes contact information.                                                                                     |
+
+See [Provider Object][provider] for more.
+
+### Item Asset Struct
+
+The `item_assets` column of a collection and catalog **stac-geoparquet** dataset
+is a map from asset key to Item Asset Struct. Item Asset Structs are like
+[Asset Structs](#asset-struct), except that `href` is not allowed and at least
+two fields must be provided:
+
+| Field Name  | Type           | Description                                                                                                                                                                                  |
+| ----------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| title       | `string`       | The displayed title for clients and users.                                                                                                                                                   |
+| description | `string`       | A description of the Asset providing additional details, such as how it was processed or created. [CommonMark 0.29](http://commonmark.org/) syntax MAY be used for rich text representation. |
+| type        | `string`       | [Media type][media-type] of the asset. See the [common media types][common-media-types] in the best practice doc for commonly used asset types.                                              |
+| roles       | `list<string>` | The [semantic roles][asset-roles] of the asset, similar to the use of `rel` in links.                                                                                                        |
+
+See [Item Asset Definition][item-asset] for more.
 
 ### Parquet Metadata
 
@@ -202,10 +307,17 @@ scope of this document, and we recommend creating a general document for that.
   https://github.com/radiantearth/stac-spec/blob/master/item-spec/item-spec.md#asset-roles
 [link]:
   https://github.com/radiantearth/stac-spec/blob/master/item-spec/item-spec.md#link-object
+[provider]:
+  https://github.com/radiantearth/stac-spec/blob/v1.1.0/collection-spec/collection-spec.md#provider-object
+[item-asset]:
+  https://github.com/radiantearth/stac-spec/blob/v1.1.0/collection-spec/collection-spec.md#item-asset-definition
 [common-media-types]:
   https://github.com/radiantearth/stac-spec/blob/master/best-practices.md#common-media-types-in-stac
 [timestamp]:
   https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#timestamp
+[parquet-json]:
+  https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#json
+[arrow-json]: https://arrow.apache.org/docs/format/CanonicalExtensions.html#json
 [Collection]:
   https://github.com/radiantearth/stac-spec/blob/master/collection-spec/collection-spec.md#
 [schema]:
