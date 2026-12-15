@@ -97,9 +97,8 @@ the fields should be the same in STAC and in GeoParquet.
 - STAC GeoParquet does not support properties that are named such that they
   collide with a top-level key.
 - Datetime columns should be stored as a [native timestamp][timestamp], not as a
-  string
-- The Collection JSON objects can be included in the Parquet metadata. See
-  [Collection JSON](#stac-collection-objects) below.
+  string.
+- The Collection JSON objects should be provided as [STAC GeoParquet](#collections-and-catalogs) or, for a small number of collections, included in the Parquet metadata [directly](#stac-collection-objects).
 - Any other properties that would be stored as GeoJSON in a STAC JSON Item (e.g.
   `proj:geometry`) should be stored as a binary column with WKB or GeoArrow
   geometry encoding. This simplifies the handling of collections with multiple
